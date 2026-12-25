@@ -1,0 +1,64 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CreditCoach</title>
+<style>
+body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#eef3f2;color:#12302e}
+main{max-width:920px;margin:auto;padding:20px;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+header{grid-column:1/-1}h1{margin:0}h2{font-size:1.1rem;margin-top:0}
+section{background:#fff;border:1px solid #cddbd9;border-radius:8px;padding:18px}
+label{display:block;margin-bottom:10px}input[type=number]{width:100%;box-sizing:border-box;padding:8px;font:inherit}
+button{width:100%;padding:11px;font:inherit;font-weight:600;background:#0b6b61;color:#fff;border:0;border-radius:6px;cursor:pointer}
+#score{font-size:4rem;font-weight:700;line-height:1}meter{width:100%;height:16px}li{margin-bottom:10px}#error{color:#a3261b}
+</style></head><body><main>
+<header><h1>CreditCoach</h1><p>See what is pulling your credit score down and what to fix first. Scores are estimates, not your official CIBIL score.</p></header>
+<section><h2>Your details</h2><form id="form">
+<label>Total credit card limit (₹)<input type="number" min="0" name="limit" value="100000" required></label>
+<label>Current card balance (₹)<input type="number" min="0" name="used" value="70000" required></label>
+<label>Late payments in last 12 months<input type="number" min="0" max="12" name="missed" value="2" required></label>
+<label>Age of oldest account (years)<input type="number" min="0" max="60" step="0.5" name="years" value="2" required></label>
+<label>Loan or card applications in last 6 months<input type="number" min="0" max="50" name="enquiries" value="3" required></label>
+<label><input type="checkbox" name="cards" checked> I have a credit card</label>
+<label><input type="checkbox" name="loans"> I have a loan</label>
+<label><input type="checkbox" name="defaulted"> I have a defaulted or settled account</label>
+<button>Check my score</button><p id="error" role="alert"></p></form></section>
+<section id="out" hidden><h2>Estimated score</h2><div id="score"></div><p id="band"></p><meter id="gauge" min="300" max="900" low="600" high="750" optimum="900"></meter><div id="factors"></div></section>
+<section id="planBox" hidden><h2>Your action plan</h2><ol id="plan"></ol></section>
+<section id="simBox" hidden><h2>What if I pay down my card?</h2><input type="range" id="sim" min="0" max="100" style="width:100%" aria-label="Card usage percent"><p id="simText"></p><h2>Past checks</h2><p id="history"></p></section>
+</main><script>
+const $ = id => document.getElementById(id);
+const form = $('form');
+function read() {
+  const d = Object.fromEntries(new FormData(form));
+  for (const k of ['cards','loans','defaulted']) d[k] = form.elements[k].checked;
+  return d;
+}
+async function api(data) {
+  const r = await fetch('/api/analyze', { method: 'POST', body: JSON.stringify(data) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error);
+  return j;
+}
+form.onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const data = read(), r = await api({ ...data, save: true });
+    $('error').textContent = '';
+    $('score').textContent = r.score;
+    $('band').textContent = r.band + ' (range 300 to 900)';
+    $('gauge').value = r.score;
+    $('factors').innerHTML = r.factors.map(f => `<label>${f.name} (${f.weight}% weight): ${f.percent}%<meter min="0" max="100" low="50" high="80" optimum="100" value="${f.percent}"></meter></label>`).join('');
+    $('plan').innerHTML = r.plan.map(a => `<li><b>${a.title}</b> (+${a.gain} points, ${a.when})<br>${a.how}</li>`).join('') || '<li>Nothing major to fix. Keep paying on time.</li>';
+    for (const id of ['out','planBox','simBox']) $(id).hidden = false;
+    $('sim').value = data.limit > 0 ? Math.min(100, Math.round(data.used / data.limit * 100)) : 0;
+    $('sim').oninput();
+    const h = await (await fetch('/api/history')).json();
+    $('history').textContent = h.map(x => new Date(x.date).toLocaleDateString('en-IN') + ': ' + x.score).join(', ');
+  } catch (err) { $('error').textContent = err.message; }
+};
+$('sim').oninput = async () => {
+  const d = read(), pct = Number($('sim').value);
+  if (!(d.limit > 0)) { $('simText').textContent = 'Add a card limit to use this.'; return; }
+  try {
+    const r = await api({ ...d, used: d.limit * pct / 100 });
+    if (pct === Number($('sim').value)) $('simText').textContent = `At ${pct}% usage your estimated score is ${r.score}.`;
+  } catch (err) { $('simText').textContent = err.message; }
+};
+</script></body></html>
